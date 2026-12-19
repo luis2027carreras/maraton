@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { activitySchema, formToObject, passwordSchema, profileSchema } from "@/lib/validation";
+
+const baseProfile = {
+  primary_goal: "build_strength", experience_level: "beginner", training_days: ["1", "3", "3"],
+  session_minutes: "45", equipment: [], preferred_activities: ["run"], avoided_activities: ["swim"],
+  limitations: "", timezone: "Europe/Paris",
+};
+
+describe("profileSchema", () => {
+  it("accepts valid input, dedupes and sorts days, blanks optional text", () => {
+    const r = profileSchema.parse({ ...baseProfile, training_days: ["3", "1", "3"] });
+    expect(r.training_days).toEqual([1, 3]);
+    expect(r.limitations).toBeNull();
+    expect(r.session_minutes).toBe(45);
+  });
+  it("requires at least one training day", () => {
+    expect(profileSchema.safeParse({ ...baseProfile, training_days: [] }).success).toBe(false);
+  });
+  it("rejects unsupported session lengths and unknown enums", () => {
+    expect(profileSchema.safeParse({ ...baseProfile, session_minutes: "47" }).success).toBe(false);
+    expect(profileSchema.safeParse({ ...baseProfile, primary_goal: "get_huge" }).success).toBe(false);
+  });
+  it("rejects an activity that is both preferred and avoided", () => {
+    expect(profileSchema.safeParse({ ...baseProfile, avoided_activities: ["run"] }).success).toBe(false);
+  });
+  it("falls back to UTC for an invalid timezone", () => {
+    expect(profileSchema.parse({ ...baseProfile, timezone: "Mars/Olympus" }).timezone).toBe("UTC");
+  });
+});
+
+describe("activitySchema", () => {
+  const base = { activity_type: "run", title: " Easy run ", started_at: "2026-12-18T07:00", duration_minutes: "35",
+    distance_km: "", avg_heart_rate: "", perceived_effort: "4", notes: "" };
+  it("treats blank optional numbers as missing", () => {
+    const r = activitySchema.parse(base);
+    expect(r.distance_km).toBeUndefined();
+    expect(r.avg_heart_rate).toBeUndefined();
+    expect(r.perceived_effort).toBe(4);
+    expect(r.title).toBe("Easy run");
+  });
+  it.each([
+    ["zero duration", { duration_minutes: "0" }],
+    ["over 24h", { duration_minutes: "1441" }],
+    ["effort 11", { perceived_effort: "11" }],
+    ["heart rate 20", { avg_heart_rate: "20" }],
+    ["negative distance", { distance_km: "-1" }],
+    ["bad datetime", { started_at: "yesterday" }],
+    ["unknown type", { activity_type: "skydiving" }],
+    ["empty title", { title: "  " }],
+  ])("rejects %s", (_n, patch) => {
+    expect(activitySchema.safeParse({ ...base, ...patch }).success).toBe(false);
+  });
+});
+
+describe("helpers", () => {
+  it("formToObject collects array keys and drops blank id", () => {
+    const fd = new FormData();
+    fd.append("training_days", "1"); fd.append("training_days", "2"); fd.append("id", "");
+    const o = formToObject(fd, ["training_days", "equipment"]);
+    expect(o.training_days).toEqual(["1", "2"]);
+    expect(o.equipment).toEqual([]);
+    expect("id" in o).toBe(false);
+  });
+  it("enforces password length", () => {
+    expect(passwordSchema.safeParse("short").success).toBe(false);
+    expect(passwordSchema.safeParse("long-enough-pass").success).toBe(true);
+  });
+});
