@@ -1,5 +1,7 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
+
+type CookieToSet = { name: string; value: string; options: CookieOptions };
 
 /** Per-request client acting as the signed-in user. RLS applies. */
 export async function createClient() {
@@ -10,7 +12,7 @@ export async function createClient() {
     {
       cookies: {
         getAll: () => store.getAll(),
-        setAll(list) {
+        setAll(list: CookieToSet[]) {
           try {
             list.forEach(({ name, value, options }) => store.set(name, value, options));
           } catch {
