@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import type { ActionState } from "@/lib/action-state";
-import { fieldErrors, formToObject, profileSchema } from "@/lib/validation";
+import { fieldErrors, formToObject, profileSchema, unitsSchema } from "@/lib/validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function saveProfile(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -44,4 +44,14 @@ export async function deleteAccount(_: ActionState, fd: FormData): Promise<Actio
   }
   await supabase.auth.signOut();
   redirect("/sign-in");
+}
+
+/** Header toggle: km / min per km / km/h  <->  mi / min per mi / mph. Saved to the profile so it follows you across devices. */
+export async function setUnits(fd: FormData): Promise<void> {
+  const { supabase, user } = await requireUser();
+  const parsed = unitsSchema.safeParse(fd.get("units"));
+  if (!parsed.success) return;
+  const { error } = await supabase.from("profiles").update({ unit_system: parsed.data }).eq("id", user.id);
+  if (error) console.error("setUnits failed", error.code);
+  revalidatePath("/", "layout");
 }

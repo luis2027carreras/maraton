@@ -36,14 +36,22 @@ Local auth emails (confirmation, reset) are caught by Inbucket at http://localho
 Migrations live in `supabase/migrations`:
 
 - `…_schema.sql`: tables, constraints, indexes, `updated_at` triggers, new-user bootstrap (profile + disconnected Garmin row), and the trigger that keeps `daily_summaries` in sync with `activities`.
+- `…_goal_units_workouts.sql`: your concrete goal text and units preference on `profiles` (and removal of the session-length preference), plus the specific-workout, distance and pace columns on `plan_sessions` with a constraint that every non-rest session carries them.
 - `…_rls.sql`: RLS on every table. Users can only touch their own rows; `daily_summaries` is read-only to users; `integrations` exposes status columns only (credentials are not selectable by browser roles and all writes are server-side).
 
 Design notes: deleting an `auth.users` row cascades to all user data. `plan_sessions` uses a composite foreign key `(plan_id, user_id)` so a session can't be attached to someone else's plan. Duplicate activities (same user, type and start time) are rejected by a unique index. Daily summaries use the profile's timezone at write time; if a user changes timezone, older summaries aren't recomputed.
 
+## Units, goal and workouts
+
+- **Units toggle** (top bar): km ↔ mi. It switches distance, pace (min/km ↔ min/mi) and rides' speed (km/h ↔ mph), saved on your profile. Swims show m ↔ yd and rowing always shows meters and /500 m, matching how those sports are measured. Everything is **stored metric** (meters, seconds, seconds per km) and converted for display, so toggling never changes your data. The activity form reads distance in the unit it showed you.
+- **Your specific goal** (Settings / onboarding): free text, up to 1000 characters, in addition to the goal category. `buildPlannerInput` in `src/lib/plan.ts` is the payload for the plan generator and includes it verbatim; there is no session-length input, so the generator picks session lengths from the goal.
+- **Every planned workout** must carry a total time and the specific workout as ordered steps. Run, walk, ride, swim, hike and row sessions must also carry total distance and target pace/speed, and each step needs its own. This is enforced twice: `planSessionSchema` validates generator output in the app, and a database check constraint rejects incomplete rows. Strength, yoga and similar sessions have steps (exercise, sets, detail) but no distance. `PLAN_OUTPUT_RULES` is the matching text for the generator prompt.
+- Because the toggle converts the structured numbers, the generator must keep distances and paces out of titles, descriptions and step details. Those are free text and don't convert.
+
 ## Tests
 
 ```bash
-npm test                      # unit tests (validation, time helpers)
+npm test                      # unit tests (validation, time helpers, units, plan contract)
 ```
 `tests/rls.integration.test.ts` runs automatically when the three Supabase variables are set (point them at a **local** instance) and is skipped otherwise.
 

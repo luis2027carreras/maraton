@@ -1,15 +1,15 @@
 import { ActionForm } from "@/components/action-form";
 import { Choice, Field, Group } from "@/components/ui";
 import { TimezoneField } from "@/components/timezone-field";
-import { ACTIVITY_TYPES, DAY_NAMES, DAY_ORDER, DURATIONS, EQUIPMENT, EXPERIENCE, GOALS } from "@/lib/constants";
+import { ACTIVITY_TYPES, DAY_NAMES, DAY_ORDER, EQUIPMENT, EXPERIENCE, GOALS } from "@/lib/constants";
 import { saveProfile } from "@/app/(app)/profile-actions";
 
 export type ProfileRow = {
   display_name: string | null;
   primary_goal: string | null;
+  goal_details: string | null;
   experience_level: string | null;
   training_days: number[];
-  session_minutes: number | null;
   equipment: string[];
   preferred_activities: string[];
   avoided_activities: string[];
@@ -19,8 +19,8 @@ export type ProfileRow = {
 };
 
 const LABELS = {
-  display_name: "Name", primary_goal: "Goal", experience_level: "Experience", training_days: "Training days",
-  session_minutes: "Session length", equipment: "Equipment", preferred_activities: "Enjoyed activities",
+  display_name: "Name", primary_goal: "Goal", goal_details: "Your specific goal", experience_level: "Experience", training_days: "Training days",
+  equipment: "Equipment", preferred_activities: "Enjoyed activities",
   avoided_activities: "Avoided activities", limitations: "Limitations",
 };
 
@@ -40,6 +40,13 @@ export function ProfileForm({ profile, submitLabel }: { profile: ProfileRow; sub
         ))}
       </Group>
 
+      <Field label="Your specific goal (optional)" name="goal_details"
+        hint="Be concrete: a distance, a time, an event, a date, and where you are now. This exact text is sent to the AI that builds your plan, and it decides how long and how hard your sessions are.">
+        <textarea id="goal_details" name="goal_details" maxLength={1000} defaultValue={profile.goal_details ?? ""}
+          placeholder="e.g. Run a half marathon in under 1:55 on April 12. I run 3 times a week and my longest run is 10 km."
+          aria-describedby="goal_details-hint" />
+      </Field>
+
       <Group legend="Experience level">
         {entries(EXPERIENCE).map(([v, l]) => (
           <Choice key={v} type="radio" name="experience_level" value={v} label={l} checked={profile.experience_level === v} required />
@@ -52,12 +59,6 @@ export function ProfileForm({ profile, submitLabel }: { profile: ProfileRow; sub
             checked={profile.training_days.includes(d)} />
         ))}
       </Group>
-
-      <Field label="Preferred session length" name="session_minutes" hint="Sessions won't run longer than this.">
-        <select id="session_minutes" name="session_minutes" defaultValue={profile.session_minutes ?? 45} aria-describedby="session_minutes-hint">
-          {DURATIONS.map((m) => <option key={m} value={m}>{m} minutes</option>)}
-        </select>
-      </Field>
 
       <Group legend="Equipment you have" hint="Leave all unchecked if you only have your bodyweight.">
         {entries(EQUIPMENT).map(([v, l]) => (

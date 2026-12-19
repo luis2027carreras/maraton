@@ -88,6 +88,17 @@ describe.skipIf(!enabled)("row level security", () => {
     expect(r.error).not.toBeNull();
   });
 
+  it("requires the specific workout, distance and pace on distance sessions", async () => {
+    const base = { plan_id: planA, user_id: aId, session_date: "2026-12-20", session_type: "workout", activity_type: "run", title: "Tempo run", duration_minutes: 47 };
+    const steps = [{ label: "Tempo", reps: 1, distance_meters: 5000, pace_sec_per_km: 300 }];
+    const incomplete = await a.from("plan_sessions").insert({ ...base, day_index: 1, workout_steps: steps });
+    expect(incomplete.error?.code).toBe("23514"); // check_violation: no distance or pace
+    const noSteps = await a.from("plan_sessions").insert({ ...base, day_index: 1, distance_meters: 5000, target_pace_sec_per_km: 300 });
+    expect(noSteps.error?.code).toBe("23514");
+    const complete = await a.from("plan_sessions").insert({ ...base, day_index: 0, distance_meters: 5000, target_pace_sec_per_km: 300, workout_steps: steps });
+    expect(complete.error).toBeNull();
+  });
+
   it("does not let users write derived summaries", async () => {
     const r = await a.from("daily_summaries").insert({ user_id: aId, summary_date: "2026-12-01" });
     expect(r.error).not.toBeNull();

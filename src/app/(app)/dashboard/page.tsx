@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { SessionDetails } from "@/components/session-details";
 import { ACTIVITY_TYPES, GOALS } from "@/lib/constants";
+import { formatDistance, formatDuration, parseUnits } from "@/lib/units";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -25,10 +27,11 @@ export default async function DashboardPage() {
     (t, s) => ({
       sessions: t.sessions + s.activity_count,
       minutes: t.minutes + Math.round(s.total_duration_seconds / 60),
-      km: t.km + (s.total_distance_meters ?? 0) / 1000,
+      meters: t.meters + Number(s.total_distance_meters ?? 0),
     }),
-    { sessions: 0, minutes: 0, km: 0 },
+    { sessions: 0, minutes: 0, meters: 0 },
   );
+  const units = parseUnits(profile.unit_system);
   const fmt = new Intl.DateTimeFormat("en-US", { timeZone: profile.timezone, weekday: "short", month: "short", day: "numeric" });
   const sessions = [...(plan?.plan_sessions ?? [])].sort((a, b) => a.day_index - b.day_index);
 
@@ -36,7 +39,7 @@ export default async function DashboardPage() {
     <div className="stack">
       <div>
         <h1>{profile.display_name ? `Hi, ${profile.display_name}` : "Dashboard"}</h1>
-        <p className="muted">Goal: {GOALS[profile.primary_goal as keyof typeof GOALS] ?? "Not set"}</p>
+        <p className="muted">Goal: {profile.goal_details || GOALS[profile.primary_goal as keyof typeof GOALS] || "Not set"}</p>
       </div>
 
       <section className="panel" aria-labelledby="plan-h">
@@ -53,10 +56,11 @@ export default async function DashboardPage() {
                 <li key={s.id}>
                   <div>
                     <h3>{fmt.format(new Date(`${s.session_date}T12:00:00Z`))}: {s.title}</h3>
+                    <SessionDetails session={s} units={units} />
                     <p>{s.description}</p>
                     <p className="small muted"><strong>Why this fits:</strong> {s.rationale}</p>
                   </div>
-                  <span className="tag">{s.session_type === "rest" ? "Rest" : `${s.duration_minutes ?? 0} min`}</span>
+                  <span className="tag">{s.session_type === "rest" ? "Rest" : formatDuration((s.duration_minutes ?? 0) * 60)}</span>
                 </li>
               ))}
             </ol>
@@ -70,7 +74,7 @@ export default async function DashboardPage() {
         <dl className="stats">
           <div><dt>Activities</dt><dd>{week.sessions}</dd></div>
           <div><dt>Active minutes</dt><dd>{week.minutes}</dd></div>
-          <div><dt>Distance logged</dt><dd>{week.km > 0 ? `${week.km.toFixed(1)} km` : "—"}</dd></div>
+          <div><dt>Distance logged</dt><dd>{week.meters > 0 ? formatDistance(week.meters, units) : "—"}</dd></div>
         </dl>
       </section>
 

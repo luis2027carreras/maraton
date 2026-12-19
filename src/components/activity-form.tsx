@@ -2,6 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { Field } from "@/components/ui";
 import { ACTIVITY_TYPES } from "@/lib/constants";
 import { utcToLocalInput } from "@/lib/time";
+import { distanceInputValue, distanceUnitLabel, type Units } from "@/lib/units";
 import { saveActivity } from "@/app/(app)/activities/actions";
 
 export type ActivityRow = {
@@ -11,13 +12,15 @@ export type ActivityRow = {
 
 const LABELS = {
   activity_type: "Type", title: "Title", started_at: "Start", duration_minutes: "Duration",
-  distance_km: "Distance", avg_heart_rate: "Average heart rate", perceived_effort: "Effort", notes: "Notes",
+  distance: "Distance", avg_heart_rate: "Average heart rate", perceived_effort: "Effort", notes: "Notes",
 };
 
-export function ActivityForm({ activity, timezone }: { activity?: ActivityRow; timezone: string }) {
+export function ActivityForm({ activity, timezone, units }: { activity?: ActivityRow; timezone: string; units: Units }) {
   return (
     <ActionForm action={saveActivity} submitLabel={activity ? "Save changes" : "Add activity"} labels={LABELS}>
       {activity && <input type="hidden" name="id" value={activity.id} />}
+      {/* The unit the person saw when typing the distance. The server converts using this, not the live setting. */}
+      <input type="hidden" name="distance_unit" value={units} />
       <div className="grid2">
         <Field label="Type" name="activity_type">
           <select id="activity_type" name="activity_type" required defaultValue={activity?.activity_type ?? ""}>
@@ -36,9 +39,10 @@ export function ActivityForm({ activity, timezone }: { activity?: ActivityRow; t
           <input id="duration_minutes" name="duration_minutes" type="number" inputMode="decimal" required min={1} max={1440} step="any"
             defaultValue={activity ? Math.round(activity.duration_seconds / 60) : ""} />
         </Field>
-        <Field label="Distance in km (optional)" name="distance_km">
-          <input id="distance_km" name="distance_km" type="number" inputMode="decimal" min={0} max={1000} step="any"
-            defaultValue={activity?.distance_meters != null ? activity.distance_meters / 1000 : ""} />
+        <Field label={`Distance in ${distanceUnitLabel(units)} (optional)`} name="distance">
+          {/* key: switching units remounts the input so a number typed in one unit is never read as the other */}
+          <input key={units} id="distance" name="distance" type="number" inputMode="decimal" min={0} max={1000} step="any"
+            defaultValue={activity?.distance_meters != null ? distanceInputValue(Number(activity.distance_meters), units) : ""} />
         </Field>
         <Field label="Average heart rate, bpm (optional)" name="avg_heart_rate">
           <input id="avg_heart_rate" name="avg_heart_rate" type="number" inputMode="numeric" min={30} max={230}

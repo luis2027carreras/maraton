@@ -41,8 +41,6 @@ export const ACTIVITY_TYPES = {
   other: "Other",
 } as const;
 
-export const DURATIONS = [20, 30, 45, 60, 75, 90] as const;
-
 /** Sunday = 0, matching Date#getDay and Postgres extract(dow). */
 export const DAY_NAMES = [
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",

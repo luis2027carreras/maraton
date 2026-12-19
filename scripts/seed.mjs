@@ -26,9 +26,10 @@ if (created.error) {
 const { error: pErr } = await admin.from("profiles").update({
   display_name: "Demo",
   primary_goal: "improve_endurance",
+  goal_details: "Run a half marathon in under 1:55 on April 12. I run 3 times a week and my longest run is 10 km.",
+  unit_system: "metric",
   experience_level: "intermediate",
   training_days: [1, 3, 5, 6],
-  session_minutes: 45,
   equipment: ["dumbbells", "bike"],
   preferred_activities: ["run", "ride", "strength"],
   avoided_activities: ["swim"],
@@ -65,4 +66,52 @@ const rows = [
 const { error: aErr } = await admin.from("activities").insert(rows);
 if (aErr) throw aErr;
 
-console.log(`Seeded ${rows.length} sample activities.\nSign in with ${EMAIL} / ${PASSWORD}`);
+// A sample 3-day plan so the dashboard shows distance, specific workouts and pace/speed.
+// All numbers are metric base units: meters, seconds, seconds per km.
+await admin.from("plans").delete().eq("user_id", userId); // cascades to plan_sessions
+const iso = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const { data: plan, error: planErr } = await admin.from("plans").insert({
+  user_id: userId, start_date: iso(1), generator: "fallback",
+  summary: "Sample plan: one quality run, one strength session, one steady ride.",
+  disclaimer: "Sample data for local development. General fitness guidance only.",
+}).select("id").single();
+if (planErr) throw planErr;
+const sessions = [
+  {
+    day_index: 0, session_date: iso(1), session_type: "workout", activity_type: "run", title: "Tempo run",
+    duration_minutes: 47, intensity: "moderate", distance_meters: 8500, target_pace_sec_per_km: 335,
+    description: "Easy start, a sustained comfortably hard block, then an easy finish.",
+    rationale: "Builds the threshold pace you need for a sub-1:55 half marathon.",
+    workout_steps: [
+      { label: "Warm-up", reps: 1, distance_meters: 2000, pace_sec_per_km: 380, detail: "Easy, conversational" },
+      { label: "Tempo", reps: 1, distance_meters: 5000, pace_sec_per_km: 300, detail: "Comfortably hard" },
+      { label: "Cool-down", reps: 1, distance_meters: 1500, pace_sec_per_km: 390, detail: "Easy jog" },
+    ],
+  },
+  {
+    day_index: 1, session_date: iso(2), session_type: "workout", activity_type: "strength", title: "Full-body dumbbells",
+    duration_minutes: 40, intensity: "moderate",
+    description: "Leg and core strength to support running.",
+    rationale: "Strength work lowers injury risk as weekly mileage rises.",
+    workout_steps: [
+      { label: "Goblet squat", reps: 3, detail: "10 reps, 60 s rest" },
+      { label: "Dumbbell row", reps: 3, detail: "10 reps each side" },
+      { label: "Romanian deadlift", reps: 3, detail: "10 reps, 60 s rest" },
+      { label: "Plank", reps: 3, duration_seconds: 40, detail: "30 s rest" },
+    ],
+  },
+  {
+    day_index: 2, session_date: iso(3), session_type: "recovery", activity_type: "ride", title: "Steady endurance ride",
+    duration_minutes: 59, intensity: "easy", distance_meters: 25000, target_pace_sec_per_km: 140.8,
+    description: "Smooth aerobic riding to build base without adding impact.",
+    rationale: "Adds aerobic volume while your legs recover from running.",
+    workout_steps: [
+      { label: "Spin-up", reps: 1, distance_meters: 5000, pace_sec_per_km: 150, detail: "Light gears, high cadence" },
+      { label: "Steady", reps: 1, distance_meters: 20000, pace_sec_per_km: 138.5, detail: "Even effort" },
+    ],
+  },
+].map((x) => ({ ...x, plan_id: plan.id, user_id: userId }));
+const { error: sErr } = await admin.from("plan_sessions").insert(sessions);
+if (sErr) throw sErr;
+
+console.log(`Seeded ${rows.length} sample activities and a 3-day sample plan.\nSign in with ${EMAIL} / ${PASSWORD}`);
