@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ACTIVITY_TYPES, DAY_NAMES, EQUIPMENT, EXPERIENCE, GOALS, keysOf } from "./constants";
 import {
-  formatDistance, formatDuration, formatPace, isDistanceActivity, type Units,
+  formatDistance, formatDuration, formatPace, isDistanceActivity, paceFromDistanceDuration, type Units,
 } from "./units";
 
 // ---------- the contract every planned session must meet ----------
@@ -104,7 +104,7 @@ const label = <T extends Record<string, string>>(map: T, key: string) => (map as
  * `goal.specific` is the person's own words, unmodified. There is deliberately no session
  * length: the generator picks it from the goal and recent training.
  */
-export function buildPlannerInput(p: PlannerProfile) {
+export function buildPlannerInput(p: PlannerProfile, garmin?: GarminSummary | null) {
   return {
     goal: {
       category: p.primary_goal ? label(GOALS, p.primary_goal) : null,
@@ -116,6 +116,81 @@ export function buildPlannerInput(p: PlannerProfile) {
     preferred_activities: p.preferred_activities.map((k) => label(ACTIVITY_TYPES, k)),
     avoided_activities: p.avoided_activities.map((k) => label(ACTIVITY_TYPES, k)),
     limitations: p.limitations?.trim() || null,
+    // Present only when the person connected Garmin and agreed to share it. Metric units, numbers only.
+    ...(garmin ? { garmin } : {}),
+  };
+}
+
+// ---------- Garmin training history, summarised for the planner ----------
+
+export type GarminActivityRow = {
+  activity_type: string;
+  started_at: string;
+  duration_seconds: number;
+  distance_meters: number | null;
+  avg_heart_rate: number | null;
+};
+export type GarminRecovery = {
+  resting_hr?: number;
+  resting_hr_7d_avg?: number;
+  hrv_weekly_avg_ms?: number;
+  hrv_last_night_ms?: number;
+  hrv_status?: string;
+} | null;
+
+export type GarminSummary = ReturnType<typeof summarizeGarmin>;
+
+const DAY_MS = 86_400_000;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Last 4 weeks of Garmin training as plain numbers (metric): weekly load, the 10 most recent sessions,
+ * the longest run, and recovery signals when available. Pure, so it is easy to test.
+ */
+export function summarizeGarmin(rows: GarminActivityRow[], recovery: GarminRecovery, now: Date = new Date()) {
+  const t = now.getTime();
+  const sorted = [...rows].sort((a, b) => b.started_at.localeCompare(a.started_at));
+
+  const weekly_load = [0, 1, 2, 3].map((i) => {
+    const end = t - i * 7 * DAY_MS;
+    const start = end - 7 * DAY_MS;
+    const inWeek = sorted.filter((r) => {
+      const ts = new Date(r.started_at).getTime();
+      return ts > start && ts <= end;
+    });
+    const meters = inWeek.reduce((sum, r) => sum + Number(r.distance_meters ?? 0), 0);
+    return {
+      weeks_ago: i,
+      sessions: inWeek.length,
+      minutes: Math.round(inWeek.reduce((sum, r) => sum + r.duration_seconds, 0) / 60),
+      distance_km: round1(meters / 1000),
+    };
+  });
+
+  const recent_sessions = sorted.slice(0, 10).map((r) => {
+    const distance = r.distance_meters != null ? Number(r.distance_meters) : null;
+    return {
+      date: r.started_at.slice(0, 10),
+      activity: label(ACTIVITY_TYPES, r.activity_type),
+      minutes: Math.round(r.duration_seconds / 60),
+      distance_km: distance != null ? round1(distance / 1000) : null,
+      avg_pace_sec_per_km: distance != null && isDistanceActivity(r.activity_type)
+        ? Math.round(paceFromDistanceDuration(distance, r.duration_seconds) ?? 0) || null
+        : null,
+      avg_heart_rate: r.avg_heart_rate,
+    };
+  });
+
+  const runs = sorted.filter((r) => r.activity_type === "run" && r.distance_meters != null);
+  const longest_run_km = runs.length ? round1(Math.max(...runs.map((r) => Number(r.distance_meters))) / 1000) : null;
+
+  return {
+    source: "Garmin Connect",
+    window_days: 28,
+    weekly_load,
+    recent_sessions,
+    longest_run_km,
+    recovery: recovery ?? null,
   };
 }
 
