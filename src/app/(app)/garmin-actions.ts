@@ -19,7 +19,9 @@ const activities = (n: number) => `${n} ${n === 1 ? "activity" : "activities"}`;
 
 function describe(e: unknown): string {
   if (e instanceof GarminError) return e.message;
-  console.error("garmin action failed", (e as Error)?.message);
+  const err = e as { message?: string; code?: string };
+  console.error("garmin action failed", { code: err?.code, message: err?.message });
+  if (process.env.NODE_ENV !== "production") return `Something went wrong: ${err?.message ?? "unknown error"}${err?.code ? ` [${err.code}]` : ""}`;
   return "Something went wrong talking to Garmin. Try again.";
 }
 
