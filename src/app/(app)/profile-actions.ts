@@ -7,6 +7,21 @@ import type { ActionState } from "@/lib/action-state";
 import { fieldErrors, formToObject, profileSchema, unitsSchema } from "@/lib/validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+type DbError = { code?: string; message?: string; details?: string; hint?: string };
+
+/** Logs the full database error server-side. In development the reason is also shown in the form. */
+function saveFailed(error: DbError): ActionState {
+  console.error("saveProfile failed", { code: error.code, message: error.message, details: error.details, hint: error.hint });
+  if (process.env.NODE_ENV !== "production") {
+    const outOfDate = error.code === "PGRST204" || error.code === "42703";
+    return {
+      error: `We couldn't save your preferences. [${error.code ?? "no code"}] ${error.message ?? ""}` +
+        (outOfDate ? " — your database is missing a column. Apply every file in supabase/migrations (e.g. `supabase db push`)." : ""),
+    };
+  }
+  return { error: "We couldn't save your preferences. Try again." };
+}
+
 export async function saveProfile(_: ActionState, fd: FormData): Promise<ActionState> {
   const { supabase, user } = await requireUser();
   const parsed = profileSchema.safeParse(
@@ -14,16 +29,27 @@ export async function saveProfile(_: ActionState, fd: FormData): Promise<ActionS
   );
   if (!parsed.success) return { error: "Check the highlighted fields.", fieldErrors: fieldErrors(parsed.error) };
 
-  const { data: existing } = await supabase.from("profiles").select("onboarded_at").eq("id", user.id).single();
+  const { data: existing } = await supabase.from("profiles").select("onboarded_at").eq("id", user.id).maybeSingle();
   const firstTime = !existing?.onboarded_at;
 
-  const { error } = await supabase.from("profiles").update({
+  const payload = {
     ...parsed.data,
     ...(firstTime ? { onboarded_at: new Date().toISOString() } : {}),
-  }).eq("id", user.id);
-  if (error) {
-    console.error("saveProfile failed", error.code);
-    return { error: "We couldn't save your preferences. Try again." };
+  };
+
+  const { data: updated, error } = await supabase.from("profiles").update(payload).eq("id", user.id).select("id");
+  if (error) return saveFailed(error);
+
+  if (!updated?.length) {
+    // No profile row (for example the account was created before the signup trigger existed).
+    // Browser roles can't insert into profiles, so create it server-side.
+    const admin = createAdminClient();
+    const { error: upsertError } = await admin.from("profiles").upsert({ id: user.id, ...payload }, { onConflict: "id" });
+    if (upsertError) return saveFailed(upsertError);
+    await admin.from("integrations").upsert(
+      { user_id: user.id, provider: "garmin" },
+      { onConflict: "user_id,provider", ignoreDuplicates: true },
+    );
   }
 
   revalidatePath("/", "layout");
